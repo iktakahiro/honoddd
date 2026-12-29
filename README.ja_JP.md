@@ -1,69 +1,74 @@
 # honoddd
 
-Hono、oRPC、TypeScript による DDD と Onion Architecture の実践的なリファレンス実装
+Hono、oRPC、TypeScript を用いて、ドメイン駆動設計（DDD）とオニオンアーキテクチャで構築した Todo REST API の実践的なリファレンス実装です。
 
 [English](README.md) | 日本語
 
-**注意**: このリポジトリは、小さな Web API を DDD と Onion Architecture で構成する方法を示すためのサンプルです。本番環境に適用する場合は、認証、認可、監視、マイグレーション管理、運用上のセキュリティを追加してください。
+> [!NOTE]
+> このリポジトリは、小規模な Web API を DDD とオニオンアーキテクチャで構成する方法を示すためのサンプルです。本番環境へ適用する場合は、利用環境に合わせて認証・認可、オブザーバビリティ（監視・ログ）、マイグレーション運用、セキュリティ対策などを追加してください。
+
+## 想定読者
+
+- TypeScript・Bun・Hono を使って、DDD とオニオンアーキテクチャを Web API に落とし込む具体例を探しているエンジニアの方
+- Turborepo によるモノレポ構成で、oRPC・Zod・Scalar を組み合わせて API コントラクトと OpenAPI ドキュメントを一元管理したい開発チームの方
+- 他言語でのオニオンアーキテクチャ実装と比較しながら設計を学びたい方（[関連リポジトリ](#関連リポジトリ)もご覧ください）
 
 ## 技術スタック
 
-- [Bun](https://bun.sh/) - ランタイム、パッケージ管理、テスト
-- [Turborepo](https://turbo.build/repo) - monorepo のタスク実行
-- [Hono](https://hono.dev/) - backend の HTTP API
-- [oRPC](https://orpc.unnoq.com/) - 共有 contract と OpenAPI 生成
-- [Zod](https://zod.dev/) - スキーマバリデーション
-- [Drizzle ORM](https://orm.drizzle.team/) - データベースアクセス
-- [PGlite](https://pglite.dev/) - 組み込みの PostgreSQL 互換ストレージ
-- [Scalar](https://github.com/scalar/scalar) - API リファレンス
-- [Oxlint](https://oxc.rs/docs/guide/usage/linter.html) / [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) - コード品質
+- [Bun](https://bun.sh/) — ランタイム、パッケージ管理、テストランナー
+- [Turborepo](https://turbo.build/repo) — モノレポのタスク実行とキャッシュ管理
+- [Hono](https://hono.dev/) — バックエンドの HTTP フレームワークおよびミドルウェア
+- [oRPC](https://orpc.unnoq.com/) — 共有 API コントラクト定義と OpenAPI 生成
+- [Zod](https://zod.dev/) — 入出力スキーマのバリデーション
+- [Drizzle ORM](https://orm.drizzle.team/) — 型安全な PostgreSQL スキーマ定義とクエリビルダー
+- [PGlite](https://pglite.dev/) — 組み込みの PostgreSQL 互換データベース
+- [Scalar](https://github.com/scalar/scalar) — インタラクティブな API リファレンス UI
+- [Oxlint](https://oxc.rs/docs/guide/usage/linter.html) / [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) — 高速なリンター・フォーマッター
 
-## 前提条件
+## アーキテクチャ
 
-- Bun 1.3.14 または互換バージョン
-- GitHub Actions と揃える場合は Node.js 24 または互換バージョン
+### レイヤー構成と依存の方向
 
-## セットアップ
+バックエンド（`apps/backend`）ではオニオンアーキテクチャを採用しています。内側のレイヤーがビジネス概念や不変条件、アプリケーションの振る舞いをフレームワークやデータベースから独立して表現し、外側のレイヤーがそれらを HTTP・OpenAPI・PostgreSQL 互換の永続化へ適合させます。依存の方向は常に内側のドメイン層へ向かうように保っています。
 
-依存関係をインストールします。
-
-```sh
-bun install
+```text
+[外側のレイヤー]
+  API 層 (Hono / oRPC)
+    -> packages/contract とドメイン層の型・例外を利用し、アプリケーション層のユースケースを呼び出す
+  インフラストラクチャ層 (Drizzle / PGlite)
+    -> ドメイン層のインターフェース (TodoRepository / TransactionManager) を実装する
+  ブートストラップ (Composition Root)
+    -> インフラストラクチャの具象実装をユースケースへ注入し、AppContainer を API 層へ渡す
+      |
+      v  （依存の方向は常に内側へ）
+[アプリケーション層]
+  ユースケース
+    -> ドメイン層のみに依存し、業務手順とトランザクション境界を定義する
+      |
+      v
+[ドメイン層]
+  エンティティ / 値オブジェクト / ドメイン例外 / リポジトリ・トランザクションのインターフェース
+    -> 外側のレイヤーやフレームワークに一切依存しない中核モデル
 ```
 
-開発用アプリをまとめて起動します。
+| レイヤー / モジュール  | パス                              | 主な責務                                                                                                  | 依存先                                                                               |
+| ---------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| ドメイン層             | `apps/backend/src/domain`         | エンティティ、値オブジェクト、ドメイン例外、リポジトリ・トランザクションのインターフェース                | なし                                                                                 |
+| アプリケーション層     | `apps/backend/src/application`    | 単一責務のユースケース、明示的なトランザクション境界の制御                                                | ドメイン層                                                                           |
+| API 層                 | `apps/backend/src/api`            | Hono アプリ、ミドルウェア、oRPC コンテキスト・ルーター、プレゼンター、エラー変換                          | `@honoddd/contract`、アプリケーション層（`AppContainer` 経由）、ドメイン層の型・例外 |
+| インフラストラクチャ層 | `apps/backend/src/infrastructure` | Drizzle スキーマ、SQL マイグレーション、PGlite クライアント、マッパー、リポジトリ・トランザクションの実装 | ドメイン層                                                                           |
+| ブートストラップ       | `apps/backend/src/bootstrap`      | 具象のインフラストラクチャをユースケースへ組み立てるコンポジションルート（`app-container.ts`）            | アプリケーション層、インフラストラクチャ層                                           |
 
-```sh
-bun run dev
-```
+### ワークスペース構成
 
-このコマンドで backend API と API ドキュメントが同時に起動します。個別に起動したい場合は、次のコマンドを使います。
+このリポジトリは Bun ワークスペースと Turborepo によるモノレポとして構成しています。
 
-```sh
-bun run dev:backend
-bun run dev:api-doc
-```
+- `apps/backend`: oRPC ハンドラー、Drizzle ORM、PGlite で構成する Hono REST API
+- `apps/api-doc`: 共有 oRPC コントラクトから `/openapi.json` を生成して配信する Scalar API リファレンスアプリ
+- `packages/contract`: 両アプリから参照する共有 oRPC コントラクト、Zod スキーマ、OpenAPI 生成ロジック
+- `packages/typescript-config`: 各ワークスペースパッケージが継承する共通の TypeScript 設定（`base.json`）
 
-全体の検証を実行します。
-
-```sh
-bun run validate
-```
-
-backend はデフォルトで `http://localhost:3000` です。
-API ドキュメントはデフォルトで `http://localhost:3001` です。
-backend はデフォルトで PGlite のデータを `apps/backend/.pglite` に保存します。別のディレクトリを使う場合は `PGLITE_DATA_DIR` を設定します。test では `new PGlite()` を明示的に渡すことで、in-memory database を利用できます。
-
-## Workspace
-
-- `apps/backend`: oRPC handler と Drizzle/PGlite を使った Hono REST API
-- `apps/api-doc`: 共有 oRPC contract から生成する Scalar API リファレンス
-- `packages/contract`: oRPC contract、Zod schema、OpenAPI 生成
-- `packages/typescript-config`: workspace 共通の TypeScript 設定
-
-## ソフトウェアアーキテクチャ
-
-backend は Onion Architecture を採用しています。内側のレイヤーがビジネス概念とアプリケーションの振る舞いを表現し、外側のレイヤーがそれらを HTTP、OpenAPI、PostgreSQL 互換の永続化へ適応させます。
+### ディレクトリ構成
 
 ```tree
 .
@@ -120,15 +125,203 @@ backend は Onion Architecture を採用しています。内側のレイヤー�
 `-- turbo.json
 ```
 
-## 実践しているプラクティス
+## セットアップ
 
-### Domain Layer
+### 前提条件
 
-Domain Layer には Entity、Value Object、Domain Exception、Repository Interface を置きます。Hono、oRPC、Drizzle、PGlite や HTTP 固有の型は import しません。
+- Bun 1.3.14 または互換バージョン
+- Node.js 24 または互換バージョン（GitHub Actions の実行環境と揃える場合）
 
-#### Entity
+### インストールと起動
 
-`Todo` は Aggregate Root として実装しています。ID、状態、ライフサイクルの遷移、永続化用の snapshot を Entity 自身が保持します。
+ワークスペース全体の依存関係をインストールします。
+
+```sh
+bun install
+```
+
+バックエンド API と API ドキュメントアプリをまとめて起動します。
+
+```sh
+bun run dev
+```
+
+各アプリを個別に起動したい場合は、次のコマンドを使用します。
+
+```sh
+bun run dev:backend
+bun run dev:api-doc
+```
+
+### デフォルトの URL・ストレージ・環境変数
+
+各アプリはデフォルトで次のローカル URL で起動します。
+
+- **バックエンド API**: `http://localhost:3000`（ヘルスチェック: `GET /health`）
+- **API ドキュメント（Scalar UI）**: `http://localhost:3001`（OpenAPI 定義: `GET /openapi.json`、ヘルスチェック: `GET /health`）
+
+ローカルの PGlite データはデフォルトで `apps/backend/.pglite` に保存され、バックエンド起動時に Drizzle マイグレーションが自動で適用されます。保存先を変更したい場合は環境変数 `PGLITE_DATA_DIR` を設定してください。テストでは `new PGlite()` を明示的に渡すことで、独立したインメモリデータベースを利用できます。
+
+| 環境変数          | 対象アプリ            | デフォルト値                                  | 用途                                            |
+| ----------------- | --------------------- | --------------------------------------------- | ----------------------------------------------- |
+| `PORT`            | `backend` / `api-doc` | `3000` / `3001`                               | HTTP サーバーの待ち受けポート                   |
+| `PGLITE_DATA_DIR` | `backend`             | `./.pglite`（`apps/backend/.pglite`）         | ローカル PGlite のデータ保存ディレクトリ        |
+| `CORS_ORIGINS`    | `backend`             | `http://localhost:3001,http://127.0.0.1:3001` | CORS で許可するオリジン（カンマ区切り）         |
+| `BACKEND_API_URL` | `api-doc`             | `http://localhost:3000`                       | OpenAPI の `servers` に出力するバックエンド URL |
+
+ルートの `bun run dev`、`bun run dev:backend`、`bun run dev:api-doc` は、Turborepo を介してアプリを起動します。このリポジトリの `turbo.json` では、Turborepo が `PORT`、`PGLITE_DATA_DIR`、`CORS_ORIGINS`、`BACKEND_API_URL` をアプリに渡さないため、シェルでこれらの環境変数を設定しても上記のコマンドには反映されません。値を変更したい場合は、各パッケージのディレクトリから直接起動してください。例:
+
+```sh
+PORT=4000 PGLITE_DATA_DIR=./.pglite-custom bun --cwd apps/backend run dev
+```
+
+```sh
+BACKEND_API_URL=http://localhost:4000 bun --cwd apps/api-doc run dev
+```
+
+`PGLITE_DATA_DIR` に相対パスを指定した場合は、`apps/backend` からの相対パスとして解決されます。
+
+### 全体の検証を実行する
+
+ビルド、型チェック、テスト、リント、フォーマットチェックをワークスペース全体でまとめて実行します。
+
+```sh
+bun run validate
+```
+
+## REST API
+
+`bun run dev` でアプリを起動した状態であれば、`http://localhost:3001` の Scalar UI から画面上でリクエストを試せるほか、`http://localhost:3000` へ直接 HTTP リクエストを送信できます。
+
+### エンドポイント一覧
+
+| メソッド | パス                   | 成功ステータス | 説明                                                                                                   |
+| -------- | ---------------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
+| `POST`   | `/todos`               | `201`          | Todo を新規作成する                                                                                    |
+| `GET`    | `/todos`               | `200`          | Todo 一覧を取得する（任意クエリ `?status=` で `not_started` / `in_progress` / `completed` を指定可能） |
+| `GET`    | `/todos/{id}`          | `200`          | 指定した UUID の Todo を取得する                                                                       |
+| `PATCH`  | `/todos/{id}`          | `200`          | Todo の `title` や `description` を更新する                                                            |
+| `DELETE` | `/todos/{id}`          | `200`          | 指定した UUID の Todo を削除する                                                                       |
+| `POST`   | `/todos/{id}/start`    | `200`          | Todo を開始する（`not_started` -> `in_progress`）                                                      |
+| `POST`   | `/todos/{id}/complete` | `200`          | 進行中の Todo を完了する（`in_progress` -> `completed`）                                               |
+| `GET`    | `/health`              | `200`          | バックエンドのヘルスチェック                                                                           |
+
+### リクエスト例
+
+> [!NOTE]
+> 以下の例に含まれる `550e8400-e29b-41d4-a716-446655440000` はサンプル用の UUID です。実際に試す際は、Todo 作成時に返された `id` に置き換えてご利用ください。
+
+Todo を作成します。
+
+```sh
+curl --location --request POST "http://localhost:3000/todos" \
+  --header "Content-Type: application/json" \
+  --data-raw '{
+    "title": "Implement DDD architecture",
+    "description": "Create a sample application using Hono and oRPC"
+  }'
+```
+
+Todo 一覧を取得します（ステータスで絞り込む場合は `?status=in_progress` のように指定できます）。
+
+```sh
+curl --location "http://localhost:3000/todos"
+```
+
+ID を指定して Todo を取得します。
+
+```sh
+curl --location "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000"
+```
+
+Todo を開始します。
+
+```sh
+curl --location --request POST "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000/start"
+```
+
+Todo を完了します。
+
+```sh
+curl --location --request POST "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000/complete"
+```
+
+Todo を更新します。
+
+```sh
+curl --location --request PATCH "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000" \
+  --header "Content-Type: application/json" \
+  --data-raw '{
+    "title": "Updated title",
+    "description": "Updated description"
+  }'
+```
+
+Todo を削除します。
+
+```sh
+curl --location --request DELETE "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000"
+```
+
+## 開発コマンド
+
+### テスト・静的解析・自動修正
+
+ワークスペース全体のテストを実行します。
+
+```sh
+bun run test
+```
+
+TypeScript の型チェックを実行します。
+
+```sh
+bun run type-check
+```
+
+Oxlint によるリントを実行します。
+
+```sh
+bun run lint
+```
+
+Oxfmt によるフォーマットチェックを実行します。
+
+```sh
+bun run format
+```
+
+リントおよびフォーマットの自動修正を実行します。
+
+```sh
+bun run fix
+```
+
+### データベースマイグレーション
+
+`apps/backend/src/infrastructure/psql/drizzle/schemas` 配下のスキーマファイルを編集したあと、Drizzle の SQL マイグレーションを生成します。
+
+```sh
+bun --cwd apps/backend run db:generate
+```
+
+Drizzle Kit を使ってローカルの PGlite データディレクトリへ明示的にマイグレーションを適用します（通常はバックエンド起動時にも未適用のマイグレーションが自動で実行されます）。
+
+```sh
+PGLITE_DATA_DIR=./.pglite bun --cwd apps/backend run db:migrate
+```
+
+## 設計ポイントと実践しているプラクティス
+
+ここからは、各レイヤーおよびモノレポ運用における具体的な設計ポイントを紹介します。
+
+### ドメイン層
+
+ドメイン層には、エンティティ、値オブジェクト、ドメイン例外、リポジトリおよびトランザクションのインターフェースを配置します。Hono、oRPC、Drizzle、PGlite や HTTP 固有の型は一切インポートしません。
+
+#### エンティティ
+
+`Todo` は集約ルート（Aggregate Root）として設計しています。ID、状態、ライフサイクル遷移（`not_started` -> `in_progress` -> `completed`）、永続化用のスナップショットをエンティティ自身が管理します。
 
 ```ts
 export class Todo extends Entity<TodoId> {
@@ -167,11 +360,11 @@ export class Todo extends Entity<TodoId> {
 ```
 
 > [!TIP]
-> ライフサイクルのルールは、それを所有する Entity に置くと見通しが良くなります。状態遷移の条件を HTTP handler や repository に重複させないようにします。
+> ライフサイクルのルールは、それを所有するエンティティ自身に持たせることで見通しが良くなります。HTTP ハンドラーやリポジトリに状態遷移の条件が重複するのを防げます。
 
-#### Value Object
+#### 値オブジェクト（Value Object）
 
-単一値の ID は、`makeIdVO` で生成する branded type として表現します。`TodoTitle` や `TodoDescription` のような Value Object は、自身の値を検証・正規化します。
+単一値の識別子には、`makeIdVO` で生成するブランド型（branded type）を用いています。また、`TodoTitle` や `TodoDescription` などの値オブジェクトは、前後の空白除去や文字数制限といった検証・正規化を自身で行います。
 
 ```ts
 export type TodoId = Brand<EntityIdValue, "TodoId">;
@@ -196,11 +389,11 @@ export const makeIdVO = <B extends string>(label: B) => {
 ```
 
 > [!TIP]
-> branded ID は、ただの文字列を誤って domain ID として扱ってしまうリスクを下げます。Value Object にすると、Entity や Repository へ渡る前の domain validation を再利用しやすくなります。
+> ブランド付き ID を使うことで、単なる文字列を誤ってドメイン ID として渡してしまうリスクを減らせます。値オブジェクトとして切り出しておくと、エンティティやリポジトリへ渡る前のドメインバリデーションも再利用しやすくなります。
 
-#### Repository Interface
+#### リポジトリインターフェース
 
-Repository Interface は Domain Layer に定義します。Drizzle による具象実装は Infrastructure Layer に置きます。
+リポジトリインターフェースはドメイン層に定義し、Drizzle による具象実装はインフラストラクチャ層に配置します。
 
 ```ts
 export interface TodoRepository {
@@ -217,15 +410,15 @@ export interface TodoRepository {
 ```
 
 > [!TIP]
-> UseCase が必要とするのは Aggregate を永続化する能力であって、Drizzle や SQL、PGlite、table の形そのものではありません。これにより、依存の方向を内側に保てます。
+> ユースケースが必要とするのは集約を永続化する能力であり、Drizzle や SQL、PGlite、テーブル構造そのものへの依存ではありません。インターフェースをドメイン層に置くことで、依存の方向を内側に保てます。
 
-### Application Layer
+### アプリケーション層
 
-Application Layer には、アプリケーションの操作単位ごとに UseCase を置きます。
+アプリケーション層には、アプリケーションの操作単位ごとにユースケースクラスを配置します。
 
-#### 1 UseCase、1 Public Method
+#### 1 ユースケース・1 パブリックメソッド
 
-`create-todo-usecase.ts` のようなファイル名にし、1つの UseCase class には1つの public な `execute` method だけを持たせています。
+ファイル名は `create-todo-usecase.ts` のように操作単位で分け、1 つのユースケースクラスには公開メソッドとして `execute` のみを持たせています。
 
 ```ts
 export class CreateTodoUseCase {
@@ -251,11 +444,11 @@ export class CreateTodoUseCase {
 ```
 
 > [!TIP]
-> UseCase はアプリケーションの操作単位であり、多くの場合はトランザクションの境界にもなります。public な action を1つに絞ることで、ポリシーや永続化の呼び出しをテストしやすく保てます。
+> ユースケースはアプリケーションの操作単位であり、多くの場合トランザクションの境界にもなります。公開操作を 1 つに絞ることで、業務手順や永続化呼び出しをシンプルにテストできます。
 
-#### 明示的な Transaction
+#### 明示的なトランザクション境界
 
-UseCase は `TransactionManager` に依存し、commit / rollback をまとめたい database 操作を明示的に囲みます。
+ユースケースは `TransactionManager` に依存し、まとめてコミットまたはロールバックしたいデータベース操作を明示的に囲みます。
 
 ```ts
 export class StartTodoUseCase {
@@ -279,13 +472,11 @@ export class StartTodoUseCase {
 ```
 
 > [!TIP]
-> transaction の範囲が HTTP request 全体と一致するとは限りません。UseCase 内で外部サービスや AI/API の応答を待つ場合でも、transaction の範囲を UseCase 内で明示しておけば、database lock の時間を短く、意図したとおりに保てます。
+> トランザクションの範囲は必ずしも HTTP リクエスト全体と一致するとは限りません。ユースケース内で外部サービスや AI / サードパーティ API の応答を待つ場合でも、ユースケース内でトランザクション境界を明示しておけば、データベースのロック時間を意図どおり短く保てます。
 
-### Contract Package
+### コントラクトパッケージ
 
-Contract package には API route、request schema、response schema、OpenAPI 生成を置きます。
-
-`packages/contract` が oRPC contract と Zod schema を所有します。backend はその contract を実装し、API ドキュメント用の app は同じ contract から OpenAPI を生成します。
+`packages/contract` は、API ルート、リクエスト／レスポンスの Zod スキーマ、OpenAPI 生成処理を一元管理します。バックエンドはこのコントラクトを実装し、API ドキュメントアプリも同じ定義から OpenAPI ドキュメントを生成します。
 
 ```ts
 export const TodoSchema = z.object({
@@ -314,15 +505,15 @@ export const contract = {
 ```
 
 > [!TIP]
-> API contract は backend と frontend の間で共有する成果物です。将来 frontend を追加するときも、endpoint の path や payload の型を再定義することなく、同じ API surface を利用できます。
+> コントラクトを共有ワークスペースパッケージとして切り出しておくと、API 定義の信頼できる情報源（Single Source of Truth）を一箇所に保てます。将来フロントエンドを追加する際も、エンドポイントのパスやペイロードの型を再定義せずに同じ API 仕様を利用できます。
 
-### API Layer
+### API 層
 
-API Layer では Hono と oRPC を使い、HTTP request を UseCase 呼び出しへ変換します。
+API 層では Hono と oRPC を用い、HTTP リクエストをユースケース呼び出しへ変換してレスポンスを返却します。
 
-#### Composition Root
+#### コンポジションルート（Composition Root）
 
-`apps/backend/src/bootstrap/app-container.ts` が具象の infrastructure を作成し、UseCase に注入します。
+`apps/backend/src/bootstrap/app-container.ts` で具象のインフラストラクチャを生成して各ユースケースへ注入し、終了時のクリーンアップを行う `dispose` メソッドもまとめて提供します。
 
 ```ts
 export function createAppContainer(options: AppContainerOptions = {}): AppContainer {
@@ -345,11 +536,11 @@ export function createAppContainer(options: AppContainerOptions = {}): AppContai
 ```
 
 > [!TIP]
-> object の生成は composition の責務です。container に集約することで、repository の lifecycle、migration の readiness、shutdown の振る舞いを handler や UseCase から分離できます。
+> オブジェクトの生成と組み立てはコンポジションの責務です。コンテナに集約しておくことで、リポジトリのライフサイクル、マイグレーション完了待ち、シャットダウン処理をハンドラーやユースケースから分離できます。
 
-#### oRPC Context と Handler
+#### oRPC コンテキストとハンドラー
 
-Hono app は、application container と request スコープの値を oRPC context として handler に渡します。
+Hono アプリはリクエスト ID、ロギング、CORS、圧縮といった HTTP ミドルウェアを設定したうえで、アプリケーションコンテナとリクエスト単位の値を oRPC コンテキストとしてハンドラーへ渡します。
 
 ```ts
 app.use("*", async (c, next) => {
@@ -370,7 +561,7 @@ app.use("*", async (c, next) => {
 });
 ```
 
-router は contract の operation を UseCase に対応づけ、Domain Exception を API error に変換します。
+oRPC ルーターはコントラクトの各操作をユースケースに対応づけ、`presentTodo` でレスポンス形式へ変換するとともに、ドメイン例外（`EntityNotFoundException` -> `NOT_FOUND`、`DomainException` -> `BAD_REQUEST`）を API エラーへ変換します。
 
 ```ts
 return os.router({
@@ -385,15 +576,15 @@ return os.router({
 ```
 
 > [!TIP]
-> Hono は HTTP adapter の役割に留まり、oRPC handler が実際に使う context は oRPC へ渡します。これにより、request ID や将来の authentication context を、UseCase の constructor を変えずに追加できます。
+> Hono の役割を薄い HTTP アダプターに留め、oRPC ハンドラーが必要とする値だけをコンテキスト経由で渡しています。これにより、リクエスト ID や将来の認証コンテキストなどを、ユースケースのコンストラクタを変更せずに拡張できます。
 
-### Infrastructure Layer
+### インフラストラクチャ層
 
-Infrastructure Layer には Drizzle、PGlite、schema definition、mapper を置きます。
+インフラストラクチャ層には、Drizzle ORM、PGlite、テーブルスキーマ、SQL マイグレーション、およびドメインとの変換を行うマッパーを配置します。
 
-#### Drizzle Repository
+#### Drizzle リポジトリ
 
-`DrizzleTodoRepository` は Drizzle と PGlite を使って domain の repository interface を実装します。
+`DrizzleTodoRepository` は Drizzle ORM と PGlite を用いて `TodoRepository` を実装します。マイグレーションの完了を待ったうえで、受け取ったトランザクションコンテキストを通じてクエリを実行します。
 
 ```ts
 export class DrizzleTodoRepository implements TodoRepository {
@@ -422,11 +613,11 @@ export class DrizzleTodoRepository implements TodoRepository {
 ```
 
 > [!TIP]
-> PGlite を使うことで、このリファレンス実装では外部の database server なしに PostgreSQL 互換の振る舞いを得られます。Drizzle による table access の詳細は Infrastructure Layer に閉じ込めます。
+> PGlite を採用することで、ローカル開発やテスト時に外部のデータベースサーバーを用意せずとも PostgreSQL 互換の挙動を得られます。Drizzle による型安全なテーブル操作の詳細も、インフラストラクチャ層の内側に閉じ込められます。
 
-#### Mapper
+#### マッパー
 
-`todo-mapper.ts` は database row と `Todo` aggregate を相互変換します。
+`apps/backend/src/infrastructure/psql/drizzle/todo/repositories/todo-mapper.ts` は、データベースの行データと `Todo` 集約を明示的に相互変換します。
 
 ```ts
 export function toTodo(row: TodoTableRow): Todo {
@@ -455,11 +646,11 @@ export function toTodoTableUpdate(todo: Todo): TodoTableUpdate {
 ```
 
 > [!TIP]
-> database の row は domain object ではありません。明示的な mapper を置くことで、column 名や nullable な field、ORM の型が UseCase に漏れ出すことを防ぎます。
+> データベースの行データはドメインオブジェクトではありません。明示的なマッパーを設けることで、カラム名や nullable なフィールド、ORM 固有の型がユースケースへ漏れ出すのを防げます。
 
-#### Schema と Migration
+#### スキーマとマイグレーション
 
-Drizzle の schema file は `src/infrastructure/psql/drizzle/schemas` に、生成された SQL migration は `src/infrastructure/psql/migrations` に置きます。
+Drizzle のスキーマ定義は `apps/backend/src/infrastructure/psql/drizzle/schemas` に、生成された SQL マイグレーションは `apps/backend/src/infrastructure/psql/migrations` に配置しています。
 
 ```ts
 export const todoTable = pgTable(
@@ -486,11 +677,11 @@ export async function migrateDrizzleSchema(db: DrizzleDatabase): Promise<void> {
 ```
 
 > [!TIP]
-> PGlite は PostgreSQL 互換の database として扱えるため、SQL migration を schema の履歴とすれば、ローカルの組み込み storage と将来の PostgreSQL deployment で同じ履歴を共有できます。
+> PGlite は PostgreSQL 互換のデータベースとして動作するため、生成された SQL マイグレーションをスキーマ履歴として管理しておけば、ローカルの組み込みストレージと将来の PostgreSQL 環境で同じ履歴を共有できます。
 
-#### Transaction Adapter
+#### トランザクションアダプター
 
-`DrizzleTransactionManager` は、具象の Drizzle transaction を domain レベルの `TransactionContext` の内側に隠します。
+`DrizzleTransactionManager` は、具象の Drizzle トランザクションをドメイン層の `TransactionContext` インターフェースの背後に隠蔽します。
 
 ```ts
 export class DrizzleTransactionManager implements TransactionManager {
@@ -503,11 +694,11 @@ export class DrizzleTransactionManager implements TransactionManager {
 ```
 
 > [!TIP]
-> UseCase は Drizzle の型を import することなく、transaction の意図を表現できます。具象の transaction を取り出すのは、Infrastructure Layer 内の Repository 実装だけです。
+> ユースケースは Drizzle の型をインポートすることなくトランザクションの意図を表現できます。具象のトランザクションを取り出すのは、インフラストラクチャ層にあるリポジトリ実装だけです。
 
-### API Documentation
+### API ドキュメント
 
-API ドキュメントは独立した workspace app として切り出しています。`apps/api-doc` は Scalar UI と `/openapi.json` を提供し、OpenAPI document を `packages/contract` から生成します。
+`apps/api-doc` は独立したワークスペースアプリとして切り出しており、`/` で Scalar UI を、`/openapi.json` で `packages/contract` から生成した OpenAPI 仕様を配信します。
 
 ```ts
 app.get("/openapi.json", async (c) =>
@@ -534,13 +725,11 @@ app.get(
 ```
 
 > [!TIP]
-> API ドキュメントは app として起動・テストできますが、API 定義そのものは所有しません。backend が使う contract と同じものから、常に生成できます。
+> API ドキュメントを別アプリとして分離しておくことで、起動・テスト・デプロイを独立して行いながら、API 定義そのものは二重管理せずに済みます。ドキュメントは常にバックエンドと同じコントラクトから生成されます。
 
-### Monorepo Tooling
+### モノレポ構成とツール
 
-この repository は Bun workspaces と Turborepo を使います。
-
-各 package の script が build・type check・test を担い、root の script が Turbo 経由で全体を実行します。
+このリポジトリは Bun ワークスペースと Turborepo を使用しています。各パッケージが自身のビルド・型チェック・テスト用のスクリプトを持ち、ルートの `package.json` が Turbo 経由でワークスペース全体を一括実行します。
 
 ```json
 {
@@ -556,24 +745,21 @@ app.get(
 }
 ```
 
-共有 TypeScript 設定は `packages/typescript-config` に置き、各 workspace package から参照します。
+共通の TypeScript コンパイラオプション（`"types": ["bun-types"]` を含む）は `packages/typescript-config/base.json` に集約し、各アプリ・パッケージから継承しています。
 
 ```json
 {
   "extends": "../../packages/typescript-config/base.json",
-  "compilerOptions": {
-    "types": ["bun"]
-  },
   "include": ["src/**/*.ts"]
 }
 ```
 
 > [!TIP]
-> 各 package が自分に必要な command を持ちつつ、root では Turbo の cache と workspace graph に基づいて全体を検証できます。TypeScript 設定は app ごとにコピーするのではなく、workspace package として version 管理します。
+> 各パッケージが必要なスクリプトを自律的に持ちつつ、ルートからは Turbo のキャッシュと依存グラフを活用して全体を検証できます。TypeScript 設定もワークスペースパッケージとして管理することで、アプリごとの重複を防げます。
 
-### Code Quality
+### コード品質
 
-Oxlint と Oxfmt を使います。
+コード品質の維持には、高速な Oxlint と Oxfmt を採用しています。
 
 ```json
 {
@@ -587,20 +773,20 @@ Oxlint と Oxfmt を使います。
 ```
 
 > [!TIP]
-> lint と format が速いほど、ローカル開発と CI の両方で気軽に、かつ頻繁に検証できます。
+> リントとフォーマットの実行が高速であるほど心理的・時間的な負担が減り、ローカル開発でも CI でも頻繁にチェックを回しやすくなります。
 
-### Supply Chain Safety
+### サプライチェーンセキュリティ
 
-依存関係の更新は保守的に扱います。
+サプライチェーンリスクを抑えるため、依存関係の更新は保守的なポリシーで運用しています。
 
-`bunfig.toml` で `minimumReleaseAge` を7日間に設定しています。
+`bunfig.toml` では、`minimumReleaseAge` を 7 日間（604,800 秒）に設定しています。
 
 ```toml
 [install]
 minimumReleaseAge = 604800
 ```
 
-`.ncurc.json` でも npm-check-updates に7日間の cooldown と exact version を設定しています。
+`.ncurc.json` でも、`npm-check-updates` に 7 日間のクールダウンと固定バージョン指定（`removeRange: true`）を設定しています。
 
 ```json
 {
@@ -612,11 +798,11 @@ minimumReleaseAge = 604800
 ```
 
 > [!TIP]
-> 公開直後の package version をすぐに取り込まないことで、短期間だけ出回る悪意ある release への露出を減らせます。exact version にしておくと、dependency の diff や audit の判断もしやすくなります。
+> 公開直後のパッケージバージョンをすぐに取り込まないことで、短期間だけ流通する悪意あるリリースの影響を受けにくくなります。また、バージョンを厳密に固定しておくと、依存関係の差分確認やセキュリティ監査も行いやすくなります。
 
 ### CI
 
-GitHub Actions は `main` と `develop` への push、および pull request で実行されます。
+GitHub Actions（`.github/workflows/ci.yaml`）は、`main` と `develop` ブランチへの push および pull request をトリガーに実行されます。メインのジョブではロックファイルを固定した依存関係インストールと `bun audit` を行ったうえで、Turborepo による型チェック・テスト・品質チェックを実行します（pull request 時は `--filter=...[$BASE_SHA]` により変更の影響範囲に絞って実行します）。さらに、独立した `github_actions_security` ジョブで `zizmor` を実行し、ワークフロー定義自体のセキュリティも検証しています。
 
 ```yaml
 - name: Install dependencies
@@ -626,114 +812,26 @@ GitHub Actions は `main` と `develop` への push、および pull request で
   run: bun audit --audit-level high
 
 - name: Run tests and checks
-  run: bun turbo run type-check test quality --cache-dir="$HOME/.cache/turbo"
+  env:
+    BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+    EVENT_NAME: ${{ github.event_name }}
+  shell: bash
+  run: |
+    filter=()
+    if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
+      filter=("--filter=...[$BASE_SHA]")
+    fi
+
+    bun turbo run type-check test quality "${filter[@]}" --cache-dir="$HOME/.cache/turbo"
 ```
 
 > [!TIP]
-> 共有 branch に変更が入る前に、code・dependency・workflow の設定をまとめて検証できます。
-
-## REST API
-
-Todo を作成します。
-
-```sh
-curl --location --request POST "http://localhost:3000/todos" \
-  --header "Content-Type: application/json" \
-  --data-raw '{
-    "title": "Implement DDD architecture",
-    "description": "Create a sample application using Hono and oRPC"
-  }'
-```
-
-Todo 一覧を取得します。
-
-```sh
-curl --location "http://localhost:3000/todos"
-```
-
-Todo を取得します。
-
-```sh
-curl --location "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000"
-```
-
-Todo を開始します。
-
-```sh
-curl --location --request POST "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000/start"
-```
-
-Todo を完了します。
-
-```sh
-curl --location --request POST "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000/complete"
-```
-
-Todo を更新します。
-
-```sh
-curl --location --request PATCH "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000" \
-  --header "Content-Type: application/json" \
-  --data-raw '{
-    "title": "Updated title",
-    "description": "Updated description"
-  }'
-```
-
-Todo を削除します。
-
-```sh
-curl --location --request DELETE "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000"
-```
-
-## 開発
-
-test を実行します。
-
-```sh
-bun run test
-```
-
-type check を実行します。
-
-```sh
-bun run type-check
-```
-
-lint を実行します。
-
-```sh
-bun run lint
-```
-
-format check を実行します。
-
-```sh
-bun run format
-```
-
-schema file を編集したあと、Drizzle の migration を生成します。
-
-```sh
-bun --cwd apps/backend run db:generate
-```
-
-ローカルの PGlite data directory に migration を適用します。
-
-```sh
-PGLITE_DATA_DIR=./.pglite bun --cwd apps/backend run db:migrate
-```
-
-自動修正を実行します。
-
-```sh
-bun run fix
-```
+> コードの検証、依存関係の監査、ワークフロー定義のセキュリティチェックを CI でまとめて実行することで、共有ブランチへ変更が入る前に問題を検知できます。
 
 ## 関連リポジトリ
 
-- [iktakahiro/dddpy](https://github.com/iktakahiro/dddpy): Python による DDD / Onion Architecture の実装例
-- [iktakahiro/oniongo](https://github.com/iktakahiro/oniongo): Go による DDD / Onion Architecture の実装例
+- [iktakahiro/dddpy](https://github.com/iktakahiro/dddpy): Python による DDD / オニオンアーキテクチャの実装例
+- [iktakahiro/oniongo](https://github.com/iktakahiro/oniongo): Go による DDD / オニオンアーキテクチャの実装例
 
 ## ライセンス
 

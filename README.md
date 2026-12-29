@@ -1,69 +1,74 @@
 # honoddd
 
-A Practical Reference Implementation of DDD & Onion Architecture with Hono, oRPC, and TypeScript
+A practical reference implementation of a Todo REST API built with Hono, oRPC, and TypeScript, structured using Domain-Driven Design (DDD) and Onion Architecture.
 
 English | [日本語](README.ja_JP.md)
 
-**NOTE**: This repository demonstrates how to structure a small web API with DDD and Onion Architecture. Before adapting it to production, add authentication, authorization, observability, migration management, and operational security for your own environment.
+> [!NOTE]
+> This repository demonstrates how to structure a small web API with DDD and Onion Architecture. Before adapting it for production use, add authentication, authorization, observability, migration management, and operational security tailored to your environment.
+
+## Who This Repository Is For
+
+- Developers looking for a concrete TypeScript and Bun reference for applying DDD and Onion Architecture with Hono.
+- Teams exploring how to share API contracts, Zod schemas, and generated Scalar/OpenAPI documentation across a Turborepo monorepo with oRPC.
+- Engineers comparing Onion Architecture implementations across languages (see [Related Repositories](#related-repositories)).
 
 ## Tech Stack
 
-- [Bun](https://bun.sh/) for runtime, package management, and tests
-- [Turborepo](https://turbo.build/repo) for monorepo task orchestration
-- [Hono](https://hono.dev/) for the backend HTTP API
-- [oRPC](https://orpc.unnoq.com/) for shared contract definitions and OpenAPI generation
-- [Zod](https://zod.dev/) for schema validation
-- [Drizzle ORM](https://orm.drizzle.team/) for database access
-- [PGlite](https://pglite.dev/) for embedded PostgreSQL-compatible storage
-- [Scalar](https://github.com/scalar/scalar) for API reference documentation
-- [Oxlint](https://oxc.rs/docs/guide/usage/linter.html) and [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) for code quality
+- [Bun](https://bun.sh/) — Runtime, package management, and test runner
+- [Turborepo](https://turbo.build/repo) — Monorepo task orchestration and caching
+- [Hono](https://hono.dev/) — Backend HTTP framework and middleware
+- [oRPC](https://orpc.unnoq.com/) — Shared API contract definitions and OpenAPI generation
+- [Zod](https://zod.dev/) — Input/output schema validation
+- [Drizzle ORM](https://orm.drizzle.team/) — Type-safe PostgreSQL schema and query builder
+- [PGlite](https://pglite.dev/) — Embedded PostgreSQL-compatible database
+- [Scalar](https://github.com/scalar/scalar) — Interactive API reference UI
+- [Oxlint](https://oxc.rs/docs/guide/usage/linter.html) and [Oxfmt](https://oxc.rs/docs/guide/usage/formatter.html) — Fast linting and formatting
 
-## Prerequisites
+## Architecture
 
-- Bun 1.3.14 or compatible
-- Node.js 24 or compatible for GitHub Actions parity
+### Layers and Dependency Direction
 
-## Project Setup
+The backend (`apps/backend`) follows Onion Architecture. Inner layers model business concepts, invariants, and application workflows without depending on frameworks or databases, while outer layers adapt those concepts to HTTP, OpenAPI, and PostgreSQL-compatible persistence. Dependencies always point inward toward the domain layer.
 
-Install dependencies:
-
-```sh
-bun install
+```text
+[Outer Layers]
+  API Layer (Hono / oRPC)
+    -> uses packages/contract and Domain types/exceptions; calls Application Use Cases
+  Infrastructure Layer (Drizzle / PGlite)
+    -> implements Domain interfaces (TodoRepository, TransactionManager)
+  Bootstrap (Composition Root)
+    -> wires concrete Infrastructure into Use Cases and passes AppContainer to the API Layer
+      |
+      v  (dependencies point inward)
+[Application Layer]
+  Use Cases
+    -> depends only on the Domain Layer; coordinates domain actions and transactions
+      |
+      v
+[Domain Layer]
+  Entities, Value Objects, Domain Exceptions, Repository & Transaction Interfaces
+    -> core business model with no dependencies on frameworks or outer layers
 ```
 
-Start all development apps:
+| Layer / Module | Path                              | Responsibility                                                                                     | Dependencies                                                                   |
+| -------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Domain         | `apps/backend/src/domain`         | Entities, value objects, domain exceptions, repository and transaction interfaces                  | None                                                                           |
+| Application    | `apps/backend/src/application`    | Single-purpose use cases and explicit transaction boundaries                                       | Domain                                                                         |
+| API            | `apps/backend/src/api`            | Hono app, middleware, oRPC context/router, presenter, and error mapping                            | `@honoddd/contract`, Application (via `AppContainer`), Domain types/exceptions |
+| Infrastructure | `apps/backend/src/infrastructure` | Drizzle schema, SQL migrations, PGlite client, mappers, repository and transaction implementations | Domain                                                                         |
+| Bootstrap      | `apps/backend/src/bootstrap`      | Composition root (`app-container.ts`) that wires concrete infrastructure into use cases            | Application, Infrastructure                                                    |
 
-```sh
-bun run dev
-```
+### Workspace Layout
 
-This starts the backend API and the API documentation app together. If you need to run them separately:
+This repository is organized as a Bun and Turborepo monorepo:
 
-```sh
-bun run dev:backend
-bun run dev:api-doc
-```
+- `apps/backend`: Hono REST API backed by oRPC handlers, Drizzle ORM, and PGlite.
+- `apps/api-doc`: Scalar API reference app that serves `/openapi.json` generated from the shared oRPC contract.
+- `packages/contract`: Shared oRPC contract, Zod schemas, and OpenAPI spec generator consumed by both apps.
+- `packages/typescript-config`: Shared TypeScript configuration (`base.json`) extended by every workspace package.
 
-Run all validation tasks:
-
-```sh
-bun run validate
-```
-
-The backend defaults to `http://localhost:3000`.
-The API docs default to `http://localhost:3001`.
-The backend stores local PGlite data in `apps/backend/.pglite` by default. Set `PGLITE_DATA_DIR` to use another data directory, or pass an explicit `new PGlite()` in tests for in-memory databases.
-
-## Workspace
-
-- `apps/backend`: Hono REST API backed by oRPC handlers and Drizzle/PGlite.
-- `apps/api-doc`: Scalar API reference generated from the shared oRPC contract.
-- `packages/contract`: oRPC contract, Zod schemas, and OpenAPI generation.
-- `packages/typescript-config`: Shared TypeScript configuration for workspace packages.
-
-## Code Architecture
-
-The backend follows Onion Architecture. Inner layers describe business concepts and application behavior. Outer layers adapt those concepts to HTTP, OpenAPI, and PostgreSQL-compatible persistence.
+### Directory Structure
 
 ```tree
 .
@@ -120,15 +125,203 @@ The backend follows Onion Architecture. Inner layers describe business concepts 
 `-- turbo.json
 ```
 
+## Getting Started
+
+### Prerequisites
+
+- Bun 1.3.14 or a compatible version
+- Node.js 24 or a compatible version (for parity with GitHub Actions)
+
+### Install and Run
+
+Install workspace dependencies:
+
+```sh
+bun install
+```
+
+Start both the backend API and the API documentation app together:
+
+```sh
+bun run dev
+```
+
+To run each app individually:
+
+```sh
+bun run dev:backend
+bun run dev:api-doc
+```
+
+### Default URLs, Storage, and Environment Variables
+
+By default, the apps listen on the following local URLs:
+
+- **Backend API**: `http://localhost:3000` (health check: `GET /health`)
+- **API Documentation (Scalar UI)**: `http://localhost:3001` (OpenAPI spec: `GET /openapi.json`, health check: `GET /health`)
+
+Local PGlite data is stored in `apps/backend/.pglite` by default, and Drizzle migrations are applied automatically when the backend starts. Set `PGLITE_DATA_DIR` to store data in a different directory, or pass an explicit `new PGlite()` in tests to use an isolated in-memory database.
+
+| Variable          | App                   | Default                                       | Purpose                                                     |
+| ----------------- | --------------------- | --------------------------------------------- | ----------------------------------------------------------- |
+| `PORT`            | `backend` / `api-doc` | `3000` / `3001`                               | HTTP server port                                            |
+| `PGLITE_DATA_DIR` | `backend`             | `./.pglite` (`apps/backend/.pglite`)          | Local PGlite data directory                                 |
+| `CORS_ORIGINS`    | `backend`             | `http://localhost:3001,http://127.0.0.1:3001` | Comma-separated list of allowed CORS origins                |
+| `BACKEND_API_URL` | `api-doc`             | `http://localhost:3000`                       | Target backend URL written into the OpenAPI `servers` entry |
+
+The root `bun run dev`, `bun run dev:backend`, and `bun run dev:api-doc` scripts start the apps through Turborepo. With this repository's `turbo.json`, Turborepo does not pass `PORT`, `PGLITE_DATA_DIR`, `CORS_ORIGINS`, or `BACKEND_API_URL` through to the apps, so setting them in the shell has no effect on those commands. To override them, start each app directly from its package directory, for example:
+
+```sh
+PORT=4000 PGLITE_DATA_DIR=./.pglite-custom bun --cwd apps/backend run dev
+```
+
+```sh
+BACKEND_API_URL=http://localhost:4000 bun --cwd apps/api-doc run dev
+```
+
+A relative `PGLITE_DATA_DIR` is resolved from `apps/backend`.
+
+### Run Validation
+
+Run all builds, type checks, tests, linting, and format checks across the monorepo:
+
+```sh
+bun run validate
+```
+
+## REST API
+
+With `bun run dev` running, you can explore and send requests interactively through the Scalar UI at `http://localhost:3001`, or call the backend directly at `http://localhost:3000`.
+
+### Endpoints
+
+| Method   | Path                   | Success Status | Description                                                                          |
+| -------- | ---------------------- | -------------- | ------------------------------------------------------------------------------------ |
+| `POST`   | `/todos`               | `201`          | Create a new Todo                                                                    |
+| `GET`    | `/todos`               | `200`          | List Todos (optional `?status=` query: `not_started`, `in_progress`, or `completed`) |
+| `GET`    | `/todos/{id}`          | `200`          | Retrieve a Todo by UUID                                                              |
+| `PATCH`  | `/todos/{id}`          | `200`          | Update a Todo's `title` and/or `description`                                         |
+| `DELETE` | `/todos/{id}`          | `200`          | Delete a Todo by UUID                                                                |
+| `POST`   | `/todos/{id}/start`    | `200`          | Start a Todo (`not_started` -> `in_progress`)                                        |
+| `POST`   | `/todos/{id}/complete` | `200`          | Complete an in-progress Todo (`in_progress` -> `completed`)                          |
+| `GET`    | `/health`              | `200`          | Backend health check                                                                 |
+
+### Examples
+
+> [!NOTE]
+> Replace `550e8400-e29b-41d4-a716-446655440000` in the examples below with the `id` returned when creating a Todo.
+
+Create a Todo:
+
+```sh
+curl --location --request POST "http://localhost:3000/todos" \
+  --header "Content-Type: application/json" \
+  --data-raw '{
+    "title": "Implement DDD architecture",
+    "description": "Create a sample application using Hono and oRPC"
+  }'
+```
+
+List Todos (optionally append `?status=in_progress` to filter by status):
+
+```sh
+curl --location "http://localhost:3000/todos"
+```
+
+Find a Todo by ID:
+
+```sh
+curl --location "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000"
+```
+
+Start a Todo:
+
+```sh
+curl --location --request POST "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000/start"
+```
+
+Complete a Todo:
+
+```sh
+curl --location --request POST "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000/complete"
+```
+
+Update a Todo:
+
+```sh
+curl --location --request PATCH "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000" \
+  --header "Content-Type: application/json" \
+  --data-raw '{
+    "title": "Updated title",
+    "description": "Updated description"
+  }'
+```
+
+Delete a Todo:
+
+```sh
+curl --location --request DELETE "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000"
+```
+
+## Development
+
+### Checks and Auto-Fixes
+
+Run tests across all workspace packages:
+
+```sh
+bun run test
+```
+
+Run TypeScript type checks:
+
+```sh
+bun run type-check
+```
+
+Run Oxlint:
+
+```sh
+bun run lint
+```
+
+Check formatting with Oxfmt:
+
+```sh
+bun run format
+```
+
+Apply automatic lint and format fixes:
+
+```sh
+bun run fix
+```
+
+### Database Migrations
+
+Generate a new Drizzle SQL migration after editing schema files under `apps/backend/src/infrastructure/psql/drizzle/schemas`:
+
+```sh
+bun --cwd apps/backend run db:generate
+```
+
+Apply migrations explicitly to a local PGlite data directory via Drizzle Kit (the backend also applies pending migrations automatically on startup):
+
+```sh
+PGLITE_DATA_DIR=./.pglite bun --cwd apps/backend run db:migrate
+```
+
 ## Implemented Practices
+
+The sections below highlight the key design decisions in each layer and across the monorepo toolchain.
 
 ### Domain Layer
 
-The domain layer contains entities, value objects, domain exceptions, and repository interfaces. It does not import Hono, oRPC, Drizzle, PGlite, or HTTP-specific types.
+The domain layer contains entities, value objects, domain exceptions, and repository and transaction interfaces. It does not import Hono, oRPC, Drizzle, PGlite, or HTTP-specific types.
 
 #### Entity
 
-`Todo` is modeled as an aggregate root. It owns its identifier, state, lifecycle transitions, and persisted snapshot.
+`Todo` is modeled as an aggregate root. It owns its identifier, state, lifecycle transitions (`not_started` -> `in_progress` -> `completed`), and persisted snapshot.
 
 ```ts
 export class Todo extends Entity<TodoId> {
@@ -167,11 +360,11 @@ export class Todo extends Entity<TodoId> {
 ```
 
 > [!TIP]
-> Keep lifecycle rules on the entity that owns the lifecycle. HTTP handlers and repositories should not duplicate status transition rules.
+> Keep lifecycle rules on the entity that owns the lifecycle so HTTP handlers and repositories do not duplicate status transition logic.
 
 #### Value Objects
 
-Single-value identifiers use branded types created by `makeIdVO`. Other value objects, such as `TodoTitle` and `TodoDescription`, validate and normalize their own values.
+Single-value identifiers use branded types created with `makeIdVO`. Other value objects, such as `TodoTitle` and `TodoDescription`, validate and normalize their own values (such as trimming whitespace and enforcing length limits).
 
 ```ts
 export type TodoId = Brand<EntityIdValue, "TodoId">;
@@ -196,11 +389,11 @@ export const makeIdVO = <B extends string>(label: B) => {
 ```
 
 > [!TIP]
-> Branded IDs reduce the risk of passing a plain string where a domain ID is expected, and value objects make domain validation reusable before values reach entities or repositories.
+> Branded IDs reduce the risk of passing a plain string where a domain ID is expected, and dedicated value objects make domain validation reusable before values reach entities or repositories.
 
 #### Repository Interface
 
-The repository interface is defined in the domain layer. Its concrete Drizzle implementation lives in the infrastructure layer.
+The repository interface is defined in the domain layer, while its concrete Drizzle implementation lives in the infrastructure layer.
 
 ```ts
 export interface TodoRepository {
@@ -217,11 +410,11 @@ export interface TodoRepository {
 ```
 
 > [!TIP]
-> Use cases need the capability to persist aggregates, not a dependency on Drizzle, SQL, PGlite, or a table shape. This keeps dependencies pointing inward.
+> Use cases need the capability to persist aggregates, not a dependency on Drizzle, SQL, PGlite, or a database table shape. Defining interfaces in the domain layer keeps dependencies pointing inward.
 
 ### Application Layer
 
-The application layer contains one use case class per application action.
+The application layer defines one use case class per application action.
 
 #### One Use Case, One Public Method
 
@@ -251,11 +444,11 @@ export class CreateTodoUseCase {
 ```
 
 > [!TIP]
-> A use case is an application action, and often a transaction boundary as well. Keeping one public action per class keeps policies and persistence calls easy to test.
+> A use case represents an application action and often defines a transaction boundary as well. Exposing a single public action per class keeps business workflows and persistence calls straightforward to test.
 
 #### Explicit Transactions
 
-Use cases depend on `TransactionManager` and explicitly wrap the database work that must commit or roll back together.
+Use cases depend on `TransactionManager` and explicitly wrap the database operations that must commit or roll back together.
 
 ```ts
 export class StartTodoUseCase {
@@ -279,13 +472,11 @@ export class StartTodoUseCase {
 ```
 
 > [!TIP]
-> A transaction does not always match an HTTP request. When a use case calls external services or waits for an AI/API response, placing the transaction inside the use case keeps the database lock window intentional and short.
+> A transaction boundary does not always align with an entire HTTP request. When a use case calls external services or waits for an AI or third-party API response, placing the transaction explicitly inside the use case keeps database lock durations intentional and short.
 
 ### Contract Package
 
-The contract package defines API routes, request schemas, response schemas, and OpenAPI generation.
-
-`packages/contract` owns the oRPC contract and Zod schemas. The backend implements the contract, and the API documentation app generates OpenAPI from it.
+`packages/contract` owns the shared oRPC contract, Zod request/response schemas, and OpenAPI generator. The backend implements this contract, and the API documentation app generates its OpenAPI document from the same definition.
 
 ```ts
 export const TodoSchema = z.object({
@@ -314,15 +505,15 @@ export const contract = {
 ```
 
 > [!TIP]
-> The contract is a shared artifact. A future frontend can consume the same endpoint paths and payload types without re-declaring the API surface.
+> Treating the contract as a shared workspace package ensures a single source of truth. A future frontend can consume the exact same endpoint paths and payload types without re-declaring the API surface.
 
 ### API Layer
 
-The API layer uses Hono and oRPC to translate HTTP requests into use case calls.
+The API layer uses Hono and oRPC to adapt HTTP requests into use case calls and format responses.
 
 #### Composition Root
 
-`apps/backend/src/bootstrap/app-container.ts` constructs concrete infrastructure and injects it into use cases.
+`apps/backend/src/bootstrap/app-container.ts` constructs the concrete infrastructure instances and injects them into every use case, while exposing a `dispose` method for clean resource shutdown.
 
 ```ts
 export function createAppContainer(options: AppContainerOptions = {}): AppContainer {
@@ -345,11 +536,11 @@ export function createAppContainer(options: AppContainerOptions = {}): AppContai
 ```
 
 > [!TIP]
-> Object construction is a composition concern. Keeping it in one container keeps repository lifecycle, migration readiness, and shutdown behavior out of handlers and use cases.
+> Object construction is a composition concern. Centralizing it in one container keeps repository lifecycles, migration readiness, and shutdown behavior out of HTTP handlers and use cases.
 
 #### oRPC Context and Handlers
 
-The Hono app passes the container and request-scoped values to oRPC handlers through context.
+The Hono app attaches HTTP middleware (request IDs, logging, CORS, and compression) and passes the application container and request-scoped values to oRPC handlers through context.
 
 ```ts
 app.use("*", async (c, next) => {
@@ -370,7 +561,7 @@ app.use("*", async (c, next) => {
 });
 ```
 
-The router maps contract operations to use cases and translates domain exceptions into API errors.
+The oRPC router binds contract operations to use cases, formats domain aggregates via `presentTodo`, and maps domain exceptions (`EntityNotFoundException` -> `NOT_FOUND`, `DomainException` -> `BAD_REQUEST`) to API errors.
 
 ```ts
 return os.router({
@@ -385,15 +576,15 @@ return os.router({
 ```
 
 > [!TIP]
-> Hono stays a thin HTTP adapter, while oRPC receives the context its handlers actually use. Request IDs and future authentication context can be added without changing use case constructors.
+> Hono stays a thin HTTP adapter, while oRPC receives only the context its handlers need. Request IDs and future authentication context can be added cleanly without changing use case constructors.
 
 ### Infrastructure Layer
 
-The infrastructure layer contains Drizzle, PGlite, schema definitions, and mappers.
+The infrastructure layer encapsulates Drizzle ORM, PGlite, database schemas, SQL migrations, and domain-to-row mappers.
 
 #### Drizzle Repository
 
-`DrizzleTodoRepository` implements the domain repository interface using Drizzle and PGlite.
+`DrizzleTodoRepository` implements `TodoRepository` using Drizzle ORM and PGlite, waiting for schema migration readiness before running queries inside the supplied transaction context.
 
 ```ts
 export class DrizzleTodoRepository implements TodoRepository {
@@ -422,11 +613,11 @@ export class DrizzleTodoRepository implements TodoRepository {
 ```
 
 > [!TIP]
-> PGlite gives this reference implementation PostgreSQL-compatible behavior without requiring a separate database server. Drizzle keeps table access typed while database details stay in infrastructure.
+> PGlite provides PostgreSQL-compatible behavior without requiring a separate database server for local development or tests. Drizzle keeps table access strongly typed while database details stay confined to the infrastructure layer.
 
 #### Mapper
 
-`todo-mapper.ts` converts between database rows and the `Todo` aggregate.
+`apps/backend/src/infrastructure/psql/drizzle/todo/repositories/todo-mapper.ts` converts explicitly between database rows and the `Todo` aggregate.
 
 ```ts
 export function toTodo(row: TodoTableRow): Todo {
@@ -455,11 +646,11 @@ export function toTodoTableUpdate(todo: Todo): TodoTableUpdate {
 ```
 
 > [!TIP]
-> Database rows are not domain objects. Explicit mappers prevent column names, nullable database fields, and ORM types from leaking into use cases.
+> Database rows are not domain objects. Explicit mappers prevent column names, nullable database fields, and ORM-specific types from leaking into use cases.
 
 #### Schema and Migrations
 
-Drizzle schema files live under `src/infrastructure/psql/drizzle/schemas`, and generated SQL migrations live under `src/infrastructure/psql/migrations`.
+Drizzle schema definitions live under `apps/backend/src/infrastructure/psql/drizzle/schemas`, and generated SQL migrations live under `apps/backend/src/infrastructure/psql/migrations`.
 
 ```ts
 export const todoTable = pgTable(
@@ -486,11 +677,11 @@ export async function migrateDrizzleSchema(db: DrizzleDatabase): Promise<void> {
 ```
 
 > [!TIP]
-> PGlite behaves like a PostgreSQL-compatible database, so generated SQL migrations can be the schema history for both local embedded storage and a future PostgreSQL deployment.
+> Because PGlite behaves like a PostgreSQL-compatible database, the same generated SQL migrations can serve as the schema history for both local embedded storage and a future PostgreSQL deployment.
 
 #### Transaction Adapter
 
-`DrizzleTransactionManager` wraps concrete Drizzle transactions behind the domain-level `TransactionContext`.
+`DrizzleTransactionManager` hides concrete Drizzle transactions behind the domain-level `TransactionContext` interface.
 
 ```ts
 export class DrizzleTransactionManager implements TransactionManager {
@@ -503,11 +694,11 @@ export class DrizzleTransactionManager implements TransactionManager {
 ```
 
 > [!TIP]
-> Use cases express transactional intent without importing Drizzle types. Only repository implementations retrieve the concrete transaction, and only inside the infrastructure layer.
+> Use cases express transactional intent without importing Drizzle types. Only repository implementations unwrap the concrete transaction, and only within the infrastructure layer.
 
 ### API Documentation
 
-The API documentation app is a separate workspace app. It serves Scalar UI and `/openapi.json` from `packages/contract`.
+`apps/api-doc` runs as a separate workspace app that serves the Scalar UI at `/` and the generated OpenAPI specification at `/openapi.json` from `packages/contract`.
 
 ```ts
 app.get("/openapi.json", async (c) =>
@@ -534,13 +725,11 @@ app.get(
 ```
 
 > [!TIP]
-> API documentation is deployed and tested as an app, but it does not own API definitions. The docs are generated from the same contract used by the backend.
+> Separating API documentation into its own app lets you run, test, and deploy it independently without duplicating API definitions—it is always generated from the same contract used by the backend.
 
 ### Monorepo Tooling
 
-This repository uses Bun workspaces and Turborepo.
-
-Package-local scripts run builds, type checks, and tests, while root scripts orchestrate them through Turbo.
+This repository uses Bun workspaces and Turborepo. Each package defines its own build, type-check, and test scripts, while the root `package.json` orchestrates them across the workspace via Turbo.
 
 ```json
 {
@@ -556,24 +745,21 @@ Package-local scripts run builds, type checks, and tests, while root scripts orc
 }
 ```
 
-Shared TypeScript settings live in `packages/typescript-config` and are consumed by each workspace package.
+Shared TypeScript compiler options (including `"types": ["bun-types"]`) live in `packages/typescript-config/base.json`, and each app or package extends it:
 
 ```json
 {
   "extends": "../../packages/typescript-config/base.json",
-  "compilerOptions": {
-    "types": ["bun"]
-  },
   "include": ["src/**/*.ts"]
 }
 ```
 
 > [!TIP]
-> Each package owns the commands that make sense for it, while the root validates the workspace graph with Turbo caching. TypeScript settings are versioned as a workspace package instead of copied into every app.
+> Each package owns the scripts relevant to it, while the repository root validates the entire workspace graph with Turbo caching. Managing shared TypeScript settings as a workspace package avoids duplicating configuration across apps.
 
 ### Code Quality
 
-The repository uses Oxlint and Oxfmt.
+The repository uses Oxlint and Oxfmt for fast linting and formatting checks.
 
 ```json
 {
@@ -587,20 +773,20 @@ The repository uses Oxlint and Oxfmt.
 ```
 
 > [!TIP]
-> Fast linting and formatting reduce friction enough that checks can run frequently in local development and CI.
+> Fast linting and formatting minimize friction so checks can run frequently both locally and in CI.
 
 ### Supply Chain Safety
 
-Dependency updates are intentionally conservative.
+Dependency updates follow a conservative policy to reduce supply chain risk.
 
-`bunfig.toml` sets `minimumReleaseAge` to seven days.
+`bunfig.toml` sets `minimumReleaseAge` to seven days (604,800 seconds):
 
 ```toml
 [install]
 minimumReleaseAge = 604800
 ```
 
-`.ncurc.json` configures npm-check-updates with a seven-day cooldown and exact versions.
+`.ncurc.json` configures `npm-check-updates` with a seven-day cooldown and exact pinned versions:
 
 ```json
 {
@@ -612,11 +798,11 @@ minimumReleaseAge = 604800
 ```
 
 > [!TIP]
-> Waiting before installing freshly published versions reduces exposure to short-lived malicious releases. Exact versions also make dependency diffs and audits easier to review.
+> Waiting before adopting newly published package versions reduces exposure to short-lived compromised releases. Pinning exact versions also makes dependency diffs and security audits easier to review.
 
 ### CI
 
-GitHub Actions runs checks on pushes to `main` and `develop`, and on pull requests.
+GitHub Actions (`.github/workflows/ci.yaml`) runs on pushes to `main` and `develop`, as well as on pull requests. The main job installs dependencies with a frozen lockfile, runs `bun audit`, and executes Turborepo type checks, tests, and quality checks (selecting changed packages and their dependents on pull requests via `--filter=...[$BASE_SHA]`). A separate `github_actions_security` job runs `zizmor` to audit the workflow configuration itself.
 
 ```yaml
 - name: Install dependencies
@@ -626,109 +812,21 @@ GitHub Actions runs checks on pushes to `main` and `develop`, and on pull reques
   run: bun audit --audit-level high
 
 - name: Run tests and checks
-  run: bun turbo run type-check test quality --cache-dir="$HOME/.cache/turbo"
+  env:
+    BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+    EVENT_NAME: ${{ github.event_name }}
+  shell: bash
+  run: |
+    filter=()
+    if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
+      filter=("--filter=...[$BASE_SHA]")
+    fi
+
+    bun turbo run type-check test quality "${filter[@]}" --cache-dir="$HOME/.cache/turbo"
 ```
 
 > [!TIP]
-> CI validates code, dependencies, and workflow configuration before changes are merged or pushed to shared branches.
-
-## REST API
-
-Create a todo:
-
-```sh
-curl --location --request POST "http://localhost:3000/todos" \
-  --header "Content-Type: application/json" \
-  --data-raw '{
-    "title": "Implement DDD architecture",
-    "description": "Create a sample application using Hono and oRPC"
-  }'
-```
-
-List todos:
-
-```sh
-curl --location "http://localhost:3000/todos"
-```
-
-Find a todo:
-
-```sh
-curl --location "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000"
-```
-
-Start a todo:
-
-```sh
-curl --location --request POST "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000/start"
-```
-
-Complete a todo:
-
-```sh
-curl --location --request POST "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000/complete"
-```
-
-Update a todo:
-
-```sh
-curl --location --request PATCH "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000" \
-  --header "Content-Type: application/json" \
-  --data-raw '{
-    "title": "Updated title",
-    "description": "Updated description"
-  }'
-```
-
-Delete a todo:
-
-```sh
-curl --location --request DELETE "http://localhost:3000/todos/550e8400-e29b-41d4-a716-446655440000"
-```
-
-## Development
-
-Run tests:
-
-```sh
-bun run test
-```
-
-Run type checks:
-
-```sh
-bun run type-check
-```
-
-Run lint:
-
-```sh
-bun run lint
-```
-
-Run format check:
-
-```sh
-bun run format
-```
-
-Generate a Drizzle migration after editing schema files:
-
-```sh
-bun --cwd apps/backend run db:generate
-```
-
-Apply migrations to a local PGlite data directory:
-
-```sh
-PGLITE_DATA_DIR=./.pglite bun --cwd apps/backend run db:migrate
-```
-
-Apply automatic fixes:
-
-```sh
-bun run fix
-```
+> Running code checks, dependency audits, and workflow security checks together in CI catches issues before changes reach shared branches.
 
 ## Related Repositories
 
