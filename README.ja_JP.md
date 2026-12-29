@@ -51,13 +51,13 @@ Hono、oRPC、TypeScript を用いて、ドメイン駆動設計（DDD）とオ�
     -> 外側のレイヤーやフレームワークに一切依存しない中核モデル
 ```
 
-| レイヤー / モジュール | パス | 主な責務 | 依存先 |
-| --- | --- | --- | --- |
-| ドメイン層 | `apps/backend/src/domain` | エンティティ、値オブジェクト、ドメイン例外、リポジトリ・トランザクションのインターフェース | なし |
-| アプリケーション層 | `apps/backend/src/application` | 単一責務のユースケース、明示的なトランザクション境界の制御 | ドメイン層 |
-| API 層 | `apps/backend/src/api` | Hono アプリ、ミドルウェア、oRPC コンテキスト・ルーター、プレゼンター、エラー変換 | `@honoddd/contract`、アプリケーション層（`AppContainer` 経由）、ドメイン層の型・例外 |
-| インフラストラクチャ層 | `apps/backend/src/infrastructure` | Drizzle スキーマ、SQL マイグレーション、PGlite クライアント、マッパー、リポジトリ・トランザクションの実装 | ドメイン層 |
-| ブートストラップ | `apps/backend/src/bootstrap` | 具象のインフラストラクチャをユースケースへ組み立てるコンポジションルート（`app-container.ts`） | アプリケーション層、インフラストラクチャ層 |
+| レイヤー / モジュール  | パス                              | 主な責務                                                                                                  | 依存先                                                                               |
+| ---------------------- | --------------------------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| ドメイン層             | `apps/backend/src/domain`         | エンティティ、値オブジェクト、ドメイン例外、リポジトリ・トランザクションのインターフェース                | なし                                                                                 |
+| アプリケーション層     | `apps/backend/src/application`    | 単一責務のユースケース、明示的なトランザクション境界の制御                                                | ドメイン層                                                                           |
+| API 層                 | `apps/backend/src/api`            | Hono アプリ、ミドルウェア、oRPC コンテキスト・ルーター、プレゼンター、エラー変換                          | `@honoddd/contract`、アプリケーション層（`AppContainer` 経由）、ドメイン層の型・例外 |
+| インフラストラクチャ層 | `apps/backend/src/infrastructure` | Drizzle スキーマ、SQL マイグレーション、PGlite クライアント、マッパー、リポジトリ・トランザクションの実装 | ドメイン層                                                                           |
+| ブートストラップ       | `apps/backend/src/bootstrap`      | 具象のインフラストラクチャをユースケースへ組み立てるコンポジションルート（`app-container.ts`）            | アプリケーション層、インフラストラクチャ層                                           |
 
 ### ワークスペース構成
 
@@ -162,12 +162,24 @@ bun run dev:api-doc
 
 ローカルの PGlite データはデフォルトで `apps/backend/.pglite` に保存され、バックエンド起動時に Drizzle マイグレーションが自動で適用されます。保存先を変更したい場合は環境変数 `PGLITE_DATA_DIR` を設定してください。テストでは `new PGlite()` を明示的に渡すことで、独立したインメモリデータベースを利用できます。
 
-| 環境変数 | 対象アプリ | デフォルト値 | 用途 |
-| --- | --- | --- | --- |
-| `PORT` | `backend` / `api-doc` | `3000` / `3001` | HTTP サーバーの待ち受けポート |
-| `PGLITE_DATA_DIR` | `backend` | `./.pglite`（`apps/backend/.pglite`） | ローカル PGlite のデータ保存ディレクトリ |
-| `CORS_ORIGINS` | `backend` | `http://localhost:3001,http://127.0.0.1:3001` | CORS で許可するオリジン（カンマ区切り） |
-| `BACKEND_API_URL` | `api-doc` | `http://localhost:3000` | OpenAPI の `servers` に出力するバックエンド URL |
+| 環境変数          | 対象アプリ            | デフォルト値                                  | 用途                                            |
+| ----------------- | --------------------- | --------------------------------------------- | ----------------------------------------------- |
+| `PORT`            | `backend` / `api-doc` | `3000` / `3001`                               | HTTP サーバーの待ち受けポート                   |
+| `PGLITE_DATA_DIR` | `backend`             | `./.pglite`（`apps/backend/.pglite`）         | ローカル PGlite のデータ保存ディレクトリ        |
+| `CORS_ORIGINS`    | `backend`             | `http://localhost:3001,http://127.0.0.1:3001` | CORS で許可するオリジン（カンマ区切り）         |
+| `BACKEND_API_URL` | `api-doc`             | `http://localhost:3000`                       | OpenAPI の `servers` に出力するバックエンド URL |
+
+ルートの `bun run dev`、`bun run dev:backend`、`bun run dev:api-doc` は、Turborepo を介してアプリを起動します。このリポジトリの `turbo.json` では、Turborepo が `PORT`、`PGLITE_DATA_DIR`、`CORS_ORIGINS`、`BACKEND_API_URL` をアプリに渡さないため、シェルでこれらの環境変数を設定しても上記のコマンドには反映されません。値を変更したい場合は、各パッケージのディレクトリから直接起動してください。例:
+
+```sh
+PORT=4000 PGLITE_DATA_DIR=./.pglite-custom bun --cwd apps/backend run dev
+```
+
+```sh
+BACKEND_API_URL=http://localhost:4000 bun --cwd apps/api-doc run dev
+```
+
+`PGLITE_DATA_DIR` に相対パスを指定した場合は、`apps/backend` からの相対パスとして解決されます。
 
 ### 全体の検証を実行する
 
@@ -183,16 +195,16 @@ bun run validate
 
 ### エンドポイント一覧
 
-| メソッド | パス | 成功ステータス | 説明 |
-| --- | --- | --- | --- |
-| `POST` | `/todos` | `201` | Todo を新規作成する |
-| `GET` | `/todos` | `200` | Todo 一覧を取得する（任意クエリ `?status=` で `not_started` / `in_progress` / `completed` を指定可能） |
-| `GET` | `/todos/{id}` | `200` | 指定した UUID の Todo を取得する |
-| `PATCH` | `/todos/{id}` | `200` | Todo の `title` や `description` を更新する |
-| `DELETE` | `/todos/{id}` | `200` | 指定した UUID の Todo を削除する |
-| `POST` | `/todos/{id}/start` | `200` | Todo を開始する（`not_started` -> `in_progress`） |
-| `POST` | `/todos/{id}/complete` | `200` | 進行中の Todo を完了する（`in_progress` -> `completed`） |
-| `GET` | `/health` | `200` | バックエンドのヘルスチェック |
+| メソッド | パス                   | 成功ステータス | 説明                                                                                                   |
+| -------- | ---------------------- | -------------- | ------------------------------------------------------------------------------------------------------ |
+| `POST`   | `/todos`               | `201`          | Todo を新規作成する                                                                                    |
+| `GET`    | `/todos`               | `200`          | Todo 一覧を取得する（任意クエリ `?status=` で `not_started` / `in_progress` / `completed` を指定可能） |
+| `GET`    | `/todos/{id}`          | `200`          | 指定した UUID の Todo を取得する                                                                       |
+| `PATCH`  | `/todos/{id}`          | `200`          | Todo の `title` や `description` を更新する                                                            |
+| `DELETE` | `/todos/{id}`          | `200`          | 指定した UUID の Todo を削除する                                                                       |
+| `POST`   | `/todos/{id}/start`    | `200`          | Todo を開始する（`not_started` -> `in_progress`）                                                      |
+| `POST`   | `/todos/{id}/complete` | `200`          | 進行中の Todo を完了する（`in_progress` -> `completed`）                                               |
+| `GET`    | `/health`              | `200`          | バックエンドのヘルスチェック                                                                           |
 
 ### リクエスト例
 

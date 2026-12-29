@@ -51,13 +51,13 @@ The backend (`apps/backend`) follows Onion Architecture. Inner layers model busi
     -> core business model with no dependencies on frameworks or outer layers
 ```
 
-| Layer / Module | Path | Responsibility | Dependencies |
-| --- | --- | --- | --- |
-| Domain | `apps/backend/src/domain` | Entities, value objects, domain exceptions, repository and transaction interfaces | None |
-| Application | `apps/backend/src/application` | Single-purpose use cases and explicit transaction boundaries | Domain |
-| API | `apps/backend/src/api` | Hono app, middleware, oRPC context/router, presenter, and error mapping | `@honoddd/contract`, Application (via `AppContainer`), Domain types/exceptions |
-| Infrastructure | `apps/backend/src/infrastructure` | Drizzle schema, SQL migrations, PGlite client, mappers, repository and transaction implementations | Domain |
-| Bootstrap | `apps/backend/src/bootstrap` | Composition root (`app-container.ts`) that wires concrete infrastructure into use cases | Application, Infrastructure |
+| Layer / Module | Path                              | Responsibility                                                                                     | Dependencies                                                                   |
+| -------------- | --------------------------------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| Domain         | `apps/backend/src/domain`         | Entities, value objects, domain exceptions, repository and transaction interfaces                  | None                                                                           |
+| Application    | `apps/backend/src/application`    | Single-purpose use cases and explicit transaction boundaries                                       | Domain                                                                         |
+| API            | `apps/backend/src/api`            | Hono app, middleware, oRPC context/router, presenter, and error mapping                            | `@honoddd/contract`, Application (via `AppContainer`), Domain types/exceptions |
+| Infrastructure | `apps/backend/src/infrastructure` | Drizzle schema, SQL migrations, PGlite client, mappers, repository and transaction implementations | Domain                                                                         |
+| Bootstrap      | `apps/backend/src/bootstrap`      | Composition root (`app-container.ts`) that wires concrete infrastructure into use cases            | Application, Infrastructure                                                    |
 
 ### Workspace Layout
 
@@ -162,12 +162,24 @@ By default, the apps listen on the following local URLs:
 
 Local PGlite data is stored in `apps/backend/.pglite` by default, and Drizzle migrations are applied automatically when the backend starts. Set `PGLITE_DATA_DIR` to store data in a different directory, or pass an explicit `new PGlite()` in tests to use an isolated in-memory database.
 
-| Variable | App | Default | Purpose |
-| --- | --- | --- | --- |
-| `PORT` | `backend` / `api-doc` | `3000` / `3001` | HTTP server port |
-| `PGLITE_DATA_DIR` | `backend` | `./.pglite` (`apps/backend/.pglite`) | Local PGlite data directory |
-| `CORS_ORIGINS` | `backend` | `http://localhost:3001,http://127.0.0.1:3001` | Comma-separated list of allowed CORS origins |
-| `BACKEND_API_URL` | `api-doc` | `http://localhost:3000` | Target backend URL written into the OpenAPI `servers` entry |
+| Variable          | App                   | Default                                       | Purpose                                                     |
+| ----------------- | --------------------- | --------------------------------------------- | ----------------------------------------------------------- |
+| `PORT`            | `backend` / `api-doc` | `3000` / `3001`                               | HTTP server port                                            |
+| `PGLITE_DATA_DIR` | `backend`             | `./.pglite` (`apps/backend/.pglite`)          | Local PGlite data directory                                 |
+| `CORS_ORIGINS`    | `backend`             | `http://localhost:3001,http://127.0.0.1:3001` | Comma-separated list of allowed CORS origins                |
+| `BACKEND_API_URL` | `api-doc`             | `http://localhost:3000`                       | Target backend URL written into the OpenAPI `servers` entry |
+
+The root `bun run dev`, `bun run dev:backend`, and `bun run dev:api-doc` scripts start the apps through Turborepo. With this repository's `turbo.json`, Turborepo does not pass `PORT`, `PGLITE_DATA_DIR`, `CORS_ORIGINS`, or `BACKEND_API_URL` through to the apps, so setting them in the shell has no effect on those commands. To override them, start each app directly from its package directory, for example:
+
+```sh
+PORT=4000 PGLITE_DATA_DIR=./.pglite-custom bun --cwd apps/backend run dev
+```
+
+```sh
+BACKEND_API_URL=http://localhost:4000 bun --cwd apps/api-doc run dev
+```
+
+A relative `PGLITE_DATA_DIR` is resolved from `apps/backend`.
 
 ### Run Validation
 
@@ -183,16 +195,16 @@ With `bun run dev` running, you can explore and send requests interactively thro
 
 ### Endpoints
 
-| Method | Path | Success Status | Description |
-| --- | --- | --- | --- |
-| `POST` | `/todos` | `201` | Create a new Todo |
-| `GET` | `/todos` | `200` | List Todos (optional `?status=` query: `not_started`, `in_progress`, or `completed`) |
-| `GET` | `/todos/{id}` | `200` | Retrieve a Todo by UUID |
-| `PATCH` | `/todos/{id}` | `200` | Update a Todo's `title` and/or `description` |
-| `DELETE` | `/todos/{id}` | `200` | Delete a Todo by UUID |
-| `POST` | `/todos/{id}/start` | `200` | Start a Todo (`not_started` -> `in_progress`) |
-| `POST` | `/todos/{id}/complete` | `200` | Complete an in-progress Todo (`in_progress` -> `completed`) |
-| `GET` | `/health` | `200` | Backend health check |
+| Method   | Path                   | Success Status | Description                                                                          |
+| -------- | ---------------------- | -------------- | ------------------------------------------------------------------------------------ |
+| `POST`   | `/todos`               | `201`          | Create a new Todo                                                                    |
+| `GET`    | `/todos`               | `200`          | List Todos (optional `?status=` query: `not_started`, `in_progress`, or `completed`) |
+| `GET`    | `/todos/{id}`          | `200`          | Retrieve a Todo by UUID                                                              |
+| `PATCH`  | `/todos/{id}`          | `200`          | Update a Todo's `title` and/or `description`                                         |
+| `DELETE` | `/todos/{id}`          | `200`          | Delete a Todo by UUID                                                                |
+| `POST`   | `/todos/{id}/start`    | `200`          | Start a Todo (`not_started` -> `in_progress`)                                        |
+| `POST`   | `/todos/{id}/complete` | `200`          | Complete an in-progress Todo (`in_progress` -> `completed`)                          |
+| `GET`    | `/health`              | `200`          | Backend health check                                                                 |
 
 ### Examples
 
@@ -790,7 +802,7 @@ minimumReleaseAge = 604800
 
 ### CI
 
-GitHub Actions (`.github/workflows/ci.yaml`) runs on pushes to `main` and `develop`, as well as on pull requests. The main job installs dependencies with a frozen lockfile, runs `bun audit`, and executes Turborepo type checks, tests, and quality checks (scoping to changed packages on pull requests via `--filter=...[$BASE_SHA]`). A separate `github_actions_security` job runs `zizmor` to audit the workflow configuration itself.
+GitHub Actions (`.github/workflows/ci.yaml`) runs on pushes to `main` and `develop`, as well as on pull requests. The main job installs dependencies with a frozen lockfile, runs `bun audit`, and executes Turborepo type checks, tests, and quality checks (selecting changed packages and their dependents on pull requests via `--filter=...[$BASE_SHA]`). A separate `github_actions_security` job runs `zizmor` to audit the workflow configuration itself.
 
 ```yaml
 - name: Install dependencies
