@@ -22,7 +22,7 @@
     "@orpc/zod": "1.14.6",
     "drizzle-orm": "0.45.2",
     "hono": "4.12.25",
-    "zod": "4.4.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@honoddd/typescript-config": "workspace:*",
